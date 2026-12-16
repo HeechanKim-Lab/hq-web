@@ -1,0 +1,7 @@
+node_modules/
+.next/
+.env*.local
+.vercel
+e2e/*.log
+e2e/screenshots/
+.DS_Store

@@ -1,0 +1,175 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
+import { requireSession, WRITE_COOKIE, LOCAL } from "@/lib/session";
+import { loadConfig } from "@/lib/repo-config";
+import * as hq from "@/lib/hq";
+import { parseTasks, MAX_TEXT } from "@/lib/gemini";
+import { parseHours, validateDraft, normDate } from "@/lib/core";
+
+// Every action checks the session, validates its input and returns {error} instead of throwing,
+// so a failed change shows a message next to the control instead of replacing the page.
+
+/** { token, cfg } for the signed-in user. Throws (→ {error}) when the board isn't set up. */
+async function need() {
+  const s = await requireSession();
+  const c = await loadConfig(s.token, s.login);
+  if (c.state !== "ready") throw new Error("Finish setting up HQ first (open /setup).");
+  return { token: s.token, cfg: c.cfg };
+}
+
+async function wrote({ token }) {
+  hq.invalidate(token);
+  (await cookies()).set(WRITE_COOKIE, String(Date.now()), { httpOnly: true, secure: !LOCAL, sameSite: "lax", path: "/", maxAge: 3600 }); // not "secure" on the Mac: it runs on plain http://localhost
+  for (const p of ["/", "/today", "/roadmap", "/calendar", "/sprint"]) revalidatePath(p);
+}
+
+const fail = (e) => {
+  if (String(e?.digest || "").startsWith("NEXT_REDIRECT")) throw e; // a redirect to /login, not an error
+  return { error: e?.message || String(e) };
+};
+const ID = /^[A-Za-z0-9_\-=]{1,100}$/; // GitHub node ids and iteration ids
+
+export async function parseAction(text) {
+  const t = String(text || "").trim();
+  if (!t) return { drafts: [] };
+  if (t.length > MAX_TEXT) return { error: `That's too long for one go (${MAX_TEXT} characters max).` };
+  try {
+    const ctx = await need();
+    return await parseTasks(ctx.cfg, t);
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function addAction(drafts) {
+  if (!Array.isArray(drafts) || drafts.length === 0) return { error: "Nothing to add." };
+  if (drafts.length > 20) return { error: "Add at most 20 tasks at once." };
+  let clean, ctx;
+  try {
+    ctx = await need();
+    clean = drafts.map((d) => validateDraft(d, ctx.cfg));
+  } catch (e) {
+    return fail(e);
+  }
+  const added = [];
+  try {
+    for (const d of clean) added.push(await hq.addTask(ctx, d, { refresh: false }));
+    return { added };
+  } catch (e) {
+    return { added, ...fail(e) };
+  } finally {
+    if (added.length) {
+      await hq.refreshCalendar(ctx); // once for the whole batch
+      await wrote(ctx);
+    }
+  }
+}
+
+export async function statusAction(itemId, number, status) {
+  if (!ID.test(itemId || "")) return { error: "Unknown task." };
+  if (number != null && !(Number.isInteger(number) && number > 0)) return { error: "Bad issue number." };
+  try {
+    const ctx = await need();
+    if (!ctx.cfg.statuses.includes(status)) return { error: `Status must be one of ${ctx.cfg.statuses.join(", ")}.` };
+    await hq.setStatus(ctx, itemId, number, status);
+    await wrote(ctx);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function estimateAction(itemId, hours) {
+  if (!ID.test(itemId || "")) return { error: "Unknown task." };
+  try {
+    const h = parseHours(hours);
+    const ctx = await need();
+    await hq.setEstimate(ctx, itemId, h);
+    await wrote(ctx);
+    return { ok: true, hours: h };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function sprintAction(itemId, iterationId) {
+  if (!ID.test(itemId || "")) return { error: "Unknown task." };
+  if (iterationId && !ID.test(iterationId)) return { error: "Unknown sprint." };
+  try {
+    const ctx = await need();
+    await hq.setSprint(ctx, itemId, iterationId || null);
+    await wrote(ctx);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function dueAction(itemId, due) {
+  if (!ID.test(itemId || "")) return { error: "Unknown task." };
+  const d = due ? normDate(due) : "";
+  if (due && !d) return { error: `"${due}" isn't a valid date.` };
+  try {
+    const ctx = await need();
+    await hq.setDue(ctx, itemId, d);
+    await wrote(ctx);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ------------------------------------------------------------------ time tracking + Today planner
+async function freshItem(ctx, itemId) {
+  if (!ID.test(itemId || "")) throw new Error("Unknown task.");
+  const { items } = await hq.loadAll(ctx, Date.now()); // never from cache: timers must be exact
+  const item = items.find((i) => i.id === itemId);
+  if (!item) throw new Error("That task is no longer on the board.");
+  return { item, items };
+}
+
+export async function timerAction(itemId, run) {
+  try {
+    const ctx = await need();
+    const { item, items } = await freshItem(ctx, itemId);
+    let out = { ok: true };
+    if (run) await hq.startTimer(ctx, item, items.filter((i) => i.meta?.timer));
+    else if (item.meta?.timer) out = { ok: true, ...(await hq.stopTimerFor(ctx, item)) };
+    await wrote(ctx);
+    return out;
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function addTimeAction(itemId, hoursText) {
+  const h = Number(hoursText);
+  if (!Number.isFinite(h) || h === 0 || Math.abs(h) > 16) return { error: "Enter hours between -16 and 16, e.g. 1.5." };
+  try {
+    const ctx = await need();
+    const { item } = await freshItem(ctx, itemId);
+    await hq.addTime(ctx, item, Math.round(h * 4) / 4);
+    await wrote(ctx);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function scheduleAction(itemId, { due, time, durationMin } = {}) {
+  const d = due ? normDate(due) : "";
+  if (due && !d) return { error: `"${due}" isn't a valid date.` };
+  if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { error: `"${time}" isn't a valid time.` };
+  const dur = durationMin == null ? null : Number(durationMin);
+  if (dur != null && !(Number.isInteger(dur) && dur >= 15 && dur <= 720)) return { error: "Length must be 15 minutes to 12 hours." };
+  try {
+    const ctx = await need();
+    const { item } = await freshItem(ctx, itemId);
+    await hq.schedule(ctx, item, { due: d, time: time || "", durationMin: dur });
+    await wrote(ctx);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
