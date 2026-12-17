@@ -323,6 +323,10 @@ test("today planner", async () => {
   assert.deepEqual(solo.map((b) => b.cols), [1, 1]);
   assert.equal(blockMinutes(T({ estimate: 0.3 })), 15);
   assert.equal(blockMinutes(T({})), 60);
+  // the Estimate wins over an older stored length, so Today and Sprint agree
+  assert.equal(blockMinutes(T({ estimate: 1, meta: { duration_min: 120 } })), 60);
+  assert.equal(blockMinutes(T({ estimate: 12, meta: { duration_min: 120 } })), 120);
+  assert.equal(blockMinutes(T({ meta: { duration_min: 45 } })), 45);
   assert.equal(minutes("13:45"), 825);
   assert.equal(hm(1440), "24:00");
 });
