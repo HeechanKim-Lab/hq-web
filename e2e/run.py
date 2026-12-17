@@ -199,6 +199,20 @@ with sync_playwright() as p:
         expect(pg.get_by_text("of 10.5 h done")).to_be_visible(timeout=10000)
     check("Sprint: estimate saves (rounded to ¼ h) and totals update", estimate_ok)
 
+    def worked_column_aligned():
+        running = pg.locator("tr", has_text="Algorithm HW 5")
+        idle = pg.locator("tr", has_text="qPCR: UPF2 on F1 cDNA")
+        running.get_by_role("button", name=re.compile("Start timer")).click()
+        expect(running.locator(".timer.on")).to_be_visible(timeout=10000)
+        expect(running.locator(".timer-clock")).to_contain_text(":")
+        xr = running.locator(".logtime").bounding_box()["x"]; xi = idle.locator(".logtime").bounding_box()["x"]
+        assert abs(xr - xi) < 1, (xr, xi)
+        h = running.locator(".worked-h").bounding_box(); t = running.locator(".timer").bounding_box()
+        assert h["x"] + h["width"] <= t["x"], (h, t)
+        running.get_by_role("button", name=re.compile("Stop timer")).click()
+        expect(running.get_by_role("button", name=re.compile("Start timer"))).to_be_visible(timeout=10000)
+    check("Sprint: a running timer doesn't overlap the hours or shift the +h box", worked_column_aligned)
+
     def estimate_bad():
         inp = pg.get_by_label("Estimate in hours for qPCR: UPF2 on F1 cDNA")
         inp.fill("-4"); inp.press("Enter")
@@ -328,13 +342,32 @@ with sync_playwright() as p:
         at.fill("10:00"); at.press("Enter")
         block = pg.locator(".block.task", has_text="Algorithm HW 5")
         expect(block).to_contain_text("10:00–", timeout=10000)
+        wait_until(lambda: '"time": "10:00"' in item_by_title("Algorithm HW 5")[0]["body"], msg="time saved on GitHub")
         s = state()
         iss = [i for i in s["issues"].values() if i["title"] == "Algorithm HW 5"][0]
         it = [i for i in s["items"].values() if i["issue"] == iss["number"]][0]
         assert '"time": "10:00"' in iss["body"] and it["values"]["Due"] == TODAY.isoformat(), (iss["body"], it["values"])
         assert s["dispatches"] > before, "calendar not refreshed"
+        expect(block).to_contain_text("10:00–13:00")  # its 3 h estimate is the block's length
+        assert "duration_min" not in iss["body"] or '"duration_min": null' in iss["body"], iss["body"]
+        n = state()["dispatches"]
         block.get_by_label("Length of Algorithm HW 5").select_option("90")
         expect(block).to_contain_text("10:00–11:30", timeout=10000)
+        wait_until(lambda: item_by_title("Algorithm HW 5")[1]["values"].get("Estimate") == 1.5, msg="length → Estimate")
+        wait_until(lambda: state()["dispatches"] > n, msg="calendar refreshed after a length change")
+        # …and the other way round: the estimate set in Sprint is the block's length in Today
+        pg.get_by_role("link", name="Sprint", exact=True).click()
+        pg.wait_for_url("**/sprint")
+        est = pg.get_by_label("Estimate in hours for Algorithm HW 5")
+        expect(est).to_have_value("1.5", timeout=10000)
+        n = state()["dispatches"]
+        est.fill("2"); est.press("Enter")
+        wait_until(lambda: item_by_title("Algorithm HW 5")[1]["values"].get("Estimate") == 2, msg="estimate saved")
+        wait_until(lambda: state()["dispatches"] > n, msg="calendar refreshed after an estimate change")
+        pg.get_by_role("link", name="Today", exact=True).click()
+        pg.wait_for_url("**/today")
+        block = pg.locator(".block.task", has_text="Algorithm HW 5")
+        expect(block).to_contain_text("10:00–12:00", timeout=10000)
         # drag a second task onto the timeline (HTML5 drag and drop)
         canvas = pg.locator(".tl-canvas")
         canvas.scroll_into_view_if_needed()

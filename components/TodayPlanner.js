@@ -44,18 +44,33 @@ export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, a
 
   const find = (id) => queue.find((t) => t.id === id) || scheduled.find((t) => t.id === id);
 
-  const place = (id, startMin, lenMin) => {
+  // A block's length IS the task's estimate (the same number Sprint shows), so changing one changes the other.
+  // Only tasks without an estimate, or with a multi-day one (over 10 h), keep a separate length.
+  const place = (id, startMin, lenMin, { resize = false } = {}) => {
     const t = find(id);
     if (!t) return;
     const before = { queue, scheduled };
-    const len = lenMin || t.lenMin || 60;
+    const est = Number(t.estimate);
+    const len = lenMin || t.lenMin || (est > 0 && est <= 10 ? Math.max(15, Math.round((est * 60) / 15) * 15) : 60);
     const s = Math.max(START, Math.min(startMin, END - SNAP));
-    const placed = { ...t, startMin: s, lenMin: len, due: today, meta: { ...t.meta, time: hm(s), duration_min: len } };
+    const bigEstimate = est > 10;
+    let length; // what the server stores
+    let next = { ...t };
+    if (resize && !bigEstimate) {
+      length = { estimateH: len / 60 };
+      next = { ...t, estimate: len / 60 };
+    } else if (!resize && est > 0 && !bigEstimate) {
+      length = { durationMin: 0 }; // follow the estimate
+    } else {
+      length = { durationMin: len };
+    }
+    const placed = { ...next, startMin: s, lenMin: len, due: today,
+      meta: { ...t.meta, time: hm(s), duration_min: length.durationMin > 0 ? len : null } };
     setQueue(queue.filter((x) => x.id !== id));
     setScheduled([...scheduled.filter((x) => x.id !== id), placed]);
     setError("");
     start(async () => {
-      const r = await scheduleAction(id, { due: today, time: hm(s), durationMin: len });
+      const r = await scheduleAction(id, { due: today, time: hm(s), ...length });
       if (r?.error) { setQueue(before.queue); setScheduled(before.scheduled); setError(`Couldn't schedule "${t.title}": ${r.error}`); }
     });
   };
@@ -168,7 +183,7 @@ export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, a
                   </div>
                   <div className="block-tools">
                     <TimerButton item={b} compact />
-                    <select aria-label={`Length of ${b.title}`} value={b.lenMin} onChange={(e) => place(b.id, b.startMin, Number(e.target.value))}>
+                    <select aria-label={`Length of ${b.title}`} value={b.lenMin} onChange={(e) => place(b.id, b.startMin, Number(e.target.value), { resize: true })}>
                       {[...new Set([...LENGTHS, b.lenMin])].sort((x, y) => x - y).map((l) => <option key={l} value={l}>{l < 60 ? `${l}m` : `${l / 60}h`}</option>)}
                     </select>
                     <button type="button" className="x" aria-label={`Remove ${b.title} from today's timeline`} onClick={() => unplace(b.id)}>×</button>

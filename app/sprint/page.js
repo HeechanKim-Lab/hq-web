@@ -82,7 +82,7 @@ export default async function Sprint({ searchParams }) {
       ) : (
         <div className="table-wrap">
           <table className="tasks">
-            <thead><tr><th>Task</th><th>Area</th><th>Due</th><th className="num-col">Estimate</th><th className="num-col">Worked</th><th>Status</th></tr></thead>
+            <thead><tr><th>Task</th><th>Area</th><th>Due</th><th className="num-col">Estimate</th><th>Worked</th><th>Status</th></tr></thead>
             <tbody>
               {[...v.open, ...v.done].map((it) => (
                 <tr key={it.id} className={it.done ? "is-done" : ""}>
@@ -90,7 +90,7 @@ export default async function Sprint({ searchParams }) {
                   <td><Tape area={it.area} small /></td>
                   <td><Due item={it} today={today} /></td>
                   <td className="num-col"><EstimateInput item={it} /></td>
-                  <td className="num-col worked-cell"><span className="worked-h">{it.spent != null ? `${it.spent} h` : "–"}</span>{!it.done && <><TimerButton item={it} compact /> <LogTime item={it} /></>}</td>
+                  <td className="worked-cell"><div className="worked-grid"><span className="worked-h">{it.spent != null ? `${it.spent} h` : "–"}</span>{!it.done && <><TimerButton item={it} compact /><LogTime item={it} /></>}</div></td>
                   <td><StatusSelect item={it} statuses={cfg.statuses} /></td>
                 </tr>
               ))}

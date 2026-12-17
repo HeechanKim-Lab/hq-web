@@ -80,12 +80,13 @@ export async function statusAction(itemId, number, status) {
   }
 }
 
-export async function estimateAction(itemId, hours) {
+export async function estimateAction(itemId, hours, number = null) {
   if (!ID.test(itemId || "")) return { error: "Unknown task." };
+  if (number != null && !(Number.isInteger(number) && number > 0)) return { error: "Bad issue number." };
   try {
     const h = parseHours(hours);
     const ctx = await need();
-    await hq.setEstimate(ctx, itemId, h);
+    await hq.setEstimate(ctx, itemId, h, number);
     await wrote(ctx);
     return { ok: true, hours: h };
   } catch (e) {
@@ -157,16 +158,18 @@ export async function addTimeAction(itemId, hoursText) {
   }
 }
 
-export async function scheduleAction(itemId, { due, time, durationMin } = {}) {
+export async function scheduleAction(itemId, { due, time, durationMin, estimateH } = {}) {
   const d = due ? normDate(due) : "";
   if (due && !d) return { error: `"${due}" isn't a valid date.` };
   if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { error: `"${time}" isn't a valid time.` };
   const dur = durationMin == null ? null : Number(durationMin);
-  if (dur != null && !(Number.isInteger(dur) && dur >= 15 && dur <= 720)) return { error: "Length must be 15 minutes to 12 hours." };
+  if (dur != null && !(Number.isInteger(dur) && (dur === 0 || (dur >= 15 && dur <= 720)))) return { error: "Length must be 15 minutes to 12 hours." };
+  const est = estimateH == null ? null : Number(estimateH);
+  if (est != null && !(est > 0 && est <= 10 && Number.isInteger(est * 4))) return { error: "Length must be 15 minutes to 10 hours, in quarter hours." };
   try {
     const ctx = await need();
     const { item } = await freshItem(ctx, itemId);
-    await hq.schedule(ctx, item, { due: d, time: time || "", durationMin: dur });
+    await hq.schedule(ctx, item, { due: d, time: time || "", durationMin: dur, estimateH: est });
     await wrote(ctx);
     return { ok: true };
   } catch (e) {

@@ -17,7 +17,7 @@ export function EstimateInput({ item }) {
     if (String(v) === String(saved)) return;
     start(async () => {
       setError("");
-      const r = await estimateAction(item.id, v === "" ? "" : v);
+      const r = await estimateAction(item.id, v === "" ? "" : v, item.number ?? null);
       if (r?.error) { setError(r.error); setV(saved); }
       else if (r?.hours != null) setV(r.hours);
     });

@@ -352,7 +352,11 @@ table.tasks { width: 100%; border-collapse: collapse; }
 .timer.on { background: var(--c-green); border-color: var(--c-green); color: #fff; }
 .timer.on .timer-icon { font-size: 8px; }
 .worked-cell { white-space: nowrap; }
-.worked-cell .worked-h { display: inline-block; min-width: 42px; color: var(--ink-2); }
+/* Worked column: hours | timer | +h, in fixed tracks so a running timer never pushes into the hours or moves the input */
+.worked-grid { display: grid; grid-template-columns: 52px 96px 60px; align-items: center; column-gap: 8px; }
+.worked-grid .worked-h { color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
+.worked-grid .control { justify-self: start; }
+.worked-grid .logtime { margin-left: 0; width: 60px; }
 .hours-big .worked { margin-left: auto; font-size: 13px; color: var(--muted); }
 
 /* ---------- burn-up ---------- */
