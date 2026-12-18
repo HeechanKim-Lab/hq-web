@@ -140,6 +140,8 @@ with sync_playwright() as p:
         a.get_by_role("button", name=re.compile("Start timer")).click()
         expect(a.get_by_role("button", name=re.compile("Stop timer"))).to_be_visible(timeout=10000)
         wait_until(lambda: '"timer"' in item_by_title("Algorithm HW 5")[0]["body"], msg="Algorithm timer saved")
+        wait_until(lambda: '"timer"' not in item_by_title("qPCR: UPF2 on F1 cDNA")[0]["body"], msg="qPCR timer stopped")
+        expect(a.get_by_role("button", name=re.compile("Stop timer"))).to_be_enabled(timeout=10000)  # the save has finished
         pg.reload()
         expect(pg.locator("article", has_text="qPCR: UPF2 on F1 cDNA").get_by_role("button", name=re.compile("Start timer"))).to_be_visible()
         expect(pg.locator("article", has_text="Algorithm HW 5").get_by_role("button", name=re.compile("Stop timer"))).to_be_visible()
@@ -369,7 +371,9 @@ with sync_playwright() as p:
         at.fill("10:00"); at.press("Enter")
         block = pg.locator(".block.task", has_text="Algorithm HW 5")
         expect(block).to_contain_text("10:00–", timeout=10000)
-        wait_until(lambda: '"time": "10:00"' in item_by_title("Algorithm HW 5")[0]["body"], msg="time saved on GitHub")
+        # the time is saved first, then the due date (on days when the task wasn't already due today)
+        wait_until(lambda: '"time": "10:00"' in item_by_title("Algorithm HW 5")[0]["body"]
+                   and item_by_title("Algorithm HW 5")[1]["values"].get("Due") == TODAY.isoformat(), msg="time and due date saved")
         s = state()
         iss = [i for i in s["issues"].values() if i["title"] == "Algorithm HW 5"][0]
         it = [i for i in s["items"].values() if i["issue"] == iss["number"]][0]
