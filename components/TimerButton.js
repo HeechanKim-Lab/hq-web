@@ -26,14 +26,17 @@ export default function TimerButton({ item, compact = false }) {
   }, [running]);
 
   if (!item.number || item.done) return null;
-  const toggle = () => start(async () => {
+  const toggle = () => {
     setMsg("");
     const next = !running;
-    setRunning(next); setSince(next ? Date.now() : null); // optimistic
-    const r = await timerAction(item.id, next);
-    if (r?.error) { setRunning(!next); setSince(startedAt); setMsg(r.error); }
-    else if (!next && r?.capped) setMsg("Counted 12 h: the timer ran longer than that.");
-  });
+    // Show the change at once. (State set inside a transition would only appear when GitHub has answered.)
+    setRunning(next); setSince(next ? Date.now() : null);
+    start(async () => {
+      const r = await timerAction(item.id, next);
+      if (r?.error) { setRunning(!next); setSince(startedAt); setMsg(r.error); }
+      else if (!next && r?.capped) setMsg("Counted 12 h: the timer ran longer than that.");
+    });
+  };
 
   return (
     <span className="control">

@@ -19,6 +19,9 @@ DEMO = "http://localhost:3202"
 FEED_KEY = "feedkey-0123456789abcdef"
 results = []
 
+MOCK = "http://127.0.0.1:4010"
+
+
 def state():
     return json.load(urllib.request.urlopen("http://127.0.0.1:4010/__state"))
 
@@ -121,6 +124,8 @@ with sync_playwright() as p:
         expect(stop).to_contain_text("1:30:")
         stop.click()
         expect(rna.get_by_role("button", name=re.compile("Start timer"))).to_be_visible(timeout=10000)
+        # the button flips at once; GitHub is updated just after
+        wait_until(lambda: item_by_title("RNA extraction F2 lines")[1]["values"].get("Spent"), msg="Spent saved")
         s = state()
         it = [i for i in s["items"].values() if i["issue"] and s["issues"][str(i["issue"])]["title"] == "RNA extraction F2 lines"][0]
         body = s["issues"][str(it["issue"])]["body"]
@@ -130,15 +135,37 @@ with sync_playwright() as p:
         q = pg.locator("article", has_text="qPCR: UPF2 on F1 cDNA")
         q.get_by_role("button", name=re.compile("Start timer")).click()
         expect(pg.get_by_role("region", name="In progress").get_by_text("qPCR: UPF2 on F1 cDNA")).to_be_visible(timeout=10000)
+        wait_until(lambda: '"timer"' in item_by_title("qPCR: UPF2 on F1 cDNA")[0]["body"], msg="qPCR timer saved")
         a = pg.locator("article", has_text="Algorithm HW 5")
         a.get_by_role("button", name=re.compile("Start timer")).click()
         expect(a.get_by_role("button", name=re.compile("Stop timer"))).to_be_visible(timeout=10000)
+        wait_until(lambda: '"timer"' in item_by_title("Algorithm HW 5")[0]["body"], msg="Algorithm timer saved")
         pg.reload()
         expect(pg.locator("article", has_text="qPCR: UPF2 on F1 cDNA").get_by_role("button", name=re.compile("Start timer"))).to_be_visible()
         expect(pg.locator("article", has_text="Algorithm HW 5").get_by_role("button", name=re.compile("Stop timer"))).to_be_visible()
         pg.locator("article", has_text="Algorithm HW 5").get_by_role("button", name=re.compile("Stop timer")).click()
         expect(pg.locator("article", has_text="Algorithm HW 5").get_by_role("button", name=re.compile("Start timer"))).to_be_visible(timeout=10000)
     check("Timer: running clock, stop logs 1.5 h + creates Spent; starting one stops the other; Todo → In progress", timers)
+
+    def timer_instant():
+        row = pg.locator("article", has_text="Algorithm HW 5")
+        expect(row.get_by_role("button", name=re.compile("Start timer"))).to_be_enabled(timeout=20000)  # earlier save finished
+        urllib.request.urlopen(MOCK + "/__delay?ms=1500")
+        try:
+            t0 = time.time()
+            row.get_by_role("button", name=re.compile("Start timer")).click()
+            expect(row.locator(".timer.on")).to_be_visible(timeout=600)
+            assert time.time() - t0 < 0.9, time.time() - t0
+            wait_until(lambda: '"timer"' in item_by_title("Algorithm HW 5")[0]["body"], timeout=20, msg="timer saved")
+            stop = row.get_by_role("button", name=re.compile("Stop timer"))
+            expect(stop).to_be_enabled(timeout=20000)
+            t0 = time.time(); stop.click()
+            expect(row.get_by_role("button", name=re.compile("Start timer"))).to_be_visible(timeout=600)
+            wait_until(lambda: '"timer"' not in item_by_title("Algorithm HW 5")[0]["body"], timeout=20, msg="timer stopped on GitHub")
+        finally:
+            urllib.request.urlopen(MOCK + "/__delay?ms=0")
+        pg.reload()
+    check("Timer: start and stop show at once even when GitHub is slow", timer_instant)
 
     def wip_and_dnd():
         pg.goto(LOCAL + "/")

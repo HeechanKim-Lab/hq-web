@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { requireSession, WRITE_COOKIE, LOCAL } from "@/lib/session";
+import { requireSession, WRITE_COOKIE, LOCAL, lastWrite } from "@/lib/session";
 import { loadConfig } from "@/lib/repo-config";
 import * as hq from "@/lib/hq";
 import { parseTasks, MAX_TEXT } from "@/lib/gemini";
@@ -124,7 +124,9 @@ export async function dueAction(itemId, due) {
 // ------------------------------------------------------------------ time tracking + Today planner
 async function freshItem(ctx, itemId) {
   if (!ID.test(itemId || "")) throw new Error("Unknown task.");
-  const { items } = await hq.loadAll(ctx, Date.now()); // never from cache: timers must be exact
+  // The board as of your last change (cached up to 20 s, never older than your own edits). Timer and metadata
+  // changes re-read the issue itself before writing, so this only has to find the task.
+  const { items } = await hq.loadAll(ctx, await lastWrite());
   const item = items.find((i) => i.id === itemId);
   if (!item) throw new Error("That task is no longer on the board.");
   return { item, items };
@@ -136,7 +138,7 @@ export async function timerAction(itemId, run) {
     const { item, items } = await freshItem(ctx, itemId);
     let out = { ok: true };
     if (run) await hq.startTimer(ctx, item, items.filter((i) => i.meta?.timer));
-    else if (item.meta?.timer) out = { ok: true, ...(await hq.stopTimerFor(ctx, item)) };
+    else out = { ok: true, ...(await hq.stopTimerFor(ctx, item)) }; // reads the issue itself: the cached board may not know the timer yet
     await wrote(ctx);
     return out;
   } catch (e) {

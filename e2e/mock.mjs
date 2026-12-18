@@ -16,6 +16,7 @@ const md = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { m
 const its = [-1, 0, 1, 2].map((k) => { const s = add(mon, 7 * k); return { id: `w${k + 1}`, title: `W${String(isoWeek(s)).padStart(2, "0")} · ${md(s)}`, startDate: s, duration: 7 }; });
 const [wPrev, wCur, , wNext2] = its.map((i) => i.id);
 
+let delay = 0;
 export const state = { issues: {}, items: {}, dispatches: 0, log: [], repos: {}, projects: {} };
 const byId = {}; // field id -> field (all projects)
 let nextIssue = 100, nextItem = 1, nextField = 1, nextProject = 10, nextOpt = 1;
@@ -264,10 +265,12 @@ export function start(port) {
       const [code, out] = gemini(j.contents?.[0]?.parts?.[0]?.text || ""); return send(res, code, out);
     }
     if (url.pathname === "/__state") return send(res, 200, state);
+    if (url.pathname === "/__delay") { delay = Number(url.searchParams.get("ms") || 0); return send(res, 200, { delay }); }
     if (url.pathname === "/apple.ics") { res.writeHead(200, { "content-type": "text/calendar" }); return res.end(appleIcs()); }
     if (url.pathname === "/redirect.ics") { res.writeHead(302, { location: "http://169.254.169.254/latest/meta-data" }); return res.end(); }
     const login = USERS[(req.headers.authorization || "").replace(/^Bearer /, "")];
     if (!login) return send(res, 401, { message: "Bad credentials" });
+    if (delay) await new Promise((r) => setTimeout(r, delay)); // a slow GitHub, for latency tests
     if (url.pathname === "/graphql") {
       const d = gql(login, j.query, j.variables || {});
       if (d.__error) return send(res, 200, { data: null, errors: [{ message: d.__error }] });
