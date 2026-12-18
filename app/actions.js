@@ -5,7 +5,7 @@ import { requireSession, WRITE_COOKIE, LOCAL, lastWrite } from "@/lib/session";
 import { loadConfig } from "@/lib/repo-config";
 import * as hq from "@/lib/hq";
 import { parseTasks, MAX_TEXT } from "@/lib/gemini";
-import { parseHours, validateDraft, normDate } from "@/lib/core";
+import { parseHours, validateDraft, normDate, normTime } from "@/lib/core";
 
 // Every action checks the session, validates its input and returns {error} instead of throwing,
 // so a failed change shows a message next to the control instead of replacing the page.
@@ -36,9 +36,59 @@ export async function parseAction(text) {
   if (t.length > MAX_TEXT) return { error: `That's too long for one go (${MAX_TEXT} characters max).` };
   try {
     const ctx = await need();
-    return await parseTasks(ctx.cfg, t);
+    const { project, items } = await hq.loadAll(ctx, await lastWrite());
+    return await parseTasks(ctx.cfg, t, { items, iterations: project.iterations });
   } catch (e) {
     return fail(e);
+  }
+}
+
+/**
+ * Applies reviewed changes to existing tasks: [{id, number, to: {status, due, time, estimate, priority, sprint}}].
+ * Everything is checked again against the board, so a stale or edited request can't write nonsense.
+ * Returns {changed: [numbers]} or {error, changed}.
+ */
+export async function changeAction(changes) {
+  if (!Array.isArray(changes) || !changes.length) return { error: "Nothing to change." };
+  if (changes.length > 20) return { error: "Change at most 20 tasks at once." };
+  const changed = [];
+  let ctx;
+  try {
+    ctx = await need();
+    const { cfg } = ctx;
+    const { project, items } = await hq.loadAll(ctx, await lastWrite());
+    const today = hq.todayISO(cfg);
+    const plan = changes.map((c) => {
+      const it = items.find((x) => x.id === c?.id && x.number === c?.number);
+      if (!it) throw new Error(`#${c?.number ?? "?"} isn't on the board any more.`);
+      const to = c.to || {};
+      const v = {};
+      if (to.status != null) { if (!cfg.statuses.includes(to.status)) throw new Error(`#${it.number}: unknown status.`); v.status = to.status; }
+      if (to.due != null && to.due !== "") { v.due = normDate(to.due); if (!v.due) throw new Error(`#${it.number}: "${to.due}" isn't a date.`); }
+      if (to.time != null && to.time !== "") { v.time = normTime(to.time); if (!v.time) throw new Error(`#${it.number}: "${to.time}" isn't a time.`); }
+      if (to.estimate != null) { v.estimate = parseHours(to.estimate); if (!(v.estimate > 0)) throw new Error(`#${it.number}: bad estimate.`); }
+      if (to.priority != null) { if (!cfg.priorities.includes(to.priority)) throw new Error(`#${it.number}: unknown priority.`); v.priority = to.priority; }
+      if (to.sprint != null) {
+        const id = to.sprint.id ?? "";
+        if (id && !project.iterations.some((x) => x.id === id)) throw new Error(`#${it.number}: that sprint doesn't exist.`);
+        v.sprint = id;
+      }
+      return { it, v };
+    });
+    for (const { it, v } of plan) {
+      if (v.status) await hq.setStatus(ctx, it.id, it.number, v.status);
+      if (v.estimate) await hq.setEstimate(ctx, it.id, v.estimate, it.number);
+      if (v.priority) await hq.setPriority(ctx, it.id, v.priority);
+      if (v.time) await hq.schedule(ctx, it, { due: v.due || it.due || today, time: v.time });
+      else if (v.due) await hq.setDue(ctx, it.id, v.due);
+      if (v.sprint != null) await hq.setSprint(ctx, it.id, v.sprint || null); // after the due date, which may pick a sprint
+      changed.push(it.number);
+    }
+    return { changed };
+  } catch (e) {
+    return { changed, ...fail(e) };
+  } finally {
+    if (changed.length) await wrote(ctx);
   }
 }
 
@@ -104,6 +154,23 @@ export async function sprintAction(itemId, iterationId) {
     return { ok: true };
   } catch (e) {
     return fail(e);
+  }
+}
+
+/** Several tasks into one sprint (the sprint suggestions). Returns {moved} or {error, moved}. */
+export async function sprintManyAction(itemIds, iterationId) {
+  if (!Array.isArray(itemIds) || !itemIds.length || itemIds.length > 20 || !itemIds.every((id) => ID.test(id || ""))) return { error: "Pick 1 to 20 tasks." };
+  if (!ID.test(iterationId || "")) return { error: "Unknown sprint." };
+  let moved = 0;
+  let ctx;
+  try {
+    ctx = await need();
+    for (const id of itemIds) { await hq.setSprint(ctx, id, iterationId); moved++; }
+    return { moved };
+  } catch (e) {
+    return { moved, ...fail(e) };
+  } finally {
+    if (moved) await wrote(ctx);
   }
 }
 

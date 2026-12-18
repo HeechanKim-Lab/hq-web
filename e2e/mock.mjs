@@ -90,7 +90,7 @@ function addItem(project, issueNumber, values = {}) {
 const seed = [
   ["qPCR: UPF2 on F1 cDNA", "wet", { Status: "Todo", Area: "Wet lab", Priority: "P1", Due: add(mon, 4), Estimate: 3, Sprint: wCur }, { time: "14:00" }],
   ["RNA extraction F2 lines", "wet", { Status: "In progress", Area: "Wet lab", Priority: "P2", Start: add(mon, 1), Due: add(mon, 3), Sprint: wCur }, { timer: new Date(Date.now() - 90 * 60e3).toISOString() }],
-  ["LinDA on ITS2 counts", "dry", { Status: "Done", Area: "Dry lab", Priority: "P2", Due: add(mon, 1), Estimate: 2, Sprint: wCur }, null, { state: "CLOSED", closedAt: `${today}T01:00:00Z` }],
+  ["LinDA on ITS2 counts", "dry", { Status: "Done", Area: "Dry lab", Priority: "P2", Due: add(mon, 1), Estimate: 2, Sprint: wCur }, null, { state: "CLOSED", closedAt: new Date(Date.now() - 60e3).toISOString() } /* the most recent Done card, whatever the time of day */],
   ["Algorithm HW 5", "study", { Status: "Todo", Area: "Study", Priority: "P0", Due: add(mon, 3), Estimate: 3, Sprint: wCur }],
   ["Order TURBO DNase", "wet", { Status: "Todo", Area: "Wet lab", Priority: "P1", Due: add(mon, -5), Sprint: wPrev }],
   ["Re-run QIIME2 denoising", "dry", { Status: "Todo", Area: "Dry lab", Priority: "P2" }],
@@ -185,14 +185,22 @@ function gql(login, q, v) {
 }
 
 // ---------------------------------------------------------------- Gemini + calendar
-function gemini(text) {
+function gemini(text, system = "") {
   if (text.includes("ratelimit")) return [429, { error: { message: "Resource exhausted" } }];
   const tasks = [];
+  const changes = [];
+  // "TURBO arrived": the TURBO task is finished (a change, by its number from the board list) plus one new task.
+  if (/TURBO arrived/i.test(text)) {
+    const n = Object.values(state.issues).find((i) => i.title.includes("TURBO"))?.number;
+    if (!system.includes(`#${n} [`)) return [200, { candidates: [{ content: { parts: [{ text: JSON.stringify({ tasks: [{ title: "BOARD LIST MISSING", area: "wet", priority: "P2" }], changes: [] }) }] } }] }];
+    changes.push({ number: n, status: "Done" }, { number: 99999, status: "Done" });
+    tasks.push({ title: "Plate the transformants", area: "wet", priority: "P2" });
+  }
   if (/SWE exam/i.test(text)) tasks.push({ title: "Prepare for SWE exam", area: "study", type: "reading", course: "swe", due: "", time: "", priority: "P0" });
   if (/milk/i.test(text)) tasks.push({ title: "Buy milk", area: "none", priority: "P2" });
   if (/FAILFIELD/.test(text)) tasks.push({ title: "FAILFIELD task", area: "dry", priority: "P2", due: add(today, 3) });
   if (/qPCR friday/i.test(text)) tasks.push({ title: "qPCR plate", area: "wet", proj: "wetlab", due: add(today, 2), time: "2:00 PM", priority: "P1" });
-  return [200, { candidates: [{ content: { parts: [{ text: JSON.stringify({ tasks }) }] } }] }];
+  return [200, { candidates: [{ content: { parts: [{ text: JSON.stringify({ tasks, changes }) }] } }] }];
 }
 
 // A fake published calendar: a timed event today 12:00-13:00 Seoul, and an all-day event today.
@@ -262,7 +270,7 @@ export function start(port) {
     const url = new URL(req.url, "http://x");
     if (url.pathname.startsWith("/gemini/")) {
       if (req.headers["x-goog-api-key"] !== "test-gemini") return send(res, 403, { error: { message: "bad key" } });
-      const [code, out] = gemini(j.contents?.[0]?.parts?.[0]?.text || ""); return send(res, code, out);
+      const [code, out] = gemini(j.contents?.[0]?.parts?.[0]?.text || "", j.systemInstruction?.parts?.[0]?.text || ""); return send(res, code, out);
     }
     if (url.pathname === "/__state") return send(res, 200, state);
     if (url.pathname === "/__delay") { delay = Number(url.searchParams.get("ms") || 0); return send(res, 200, { delay }); }

@@ -1,5 +1,5 @@
 // Burn-up chart for one sprint (server-rendered SVG, no chart library).
-// Lines: scope (planned hours), done (estimates of finished tasks), spent (hours logged with the timer).
+// Lines: scope (planned hours), spent (hours worked, from the timer: the main line), done (estimates of finished tasks).
 import { fmtDate } from "@/components/ui";
 
 const W = 640, H = 220, PAD = { l: 36, r: 14, t: 14, b: 28 };
@@ -15,7 +15,7 @@ export default function BurnUp({ data, today }) {
   const ti = points.findIndex((p) => p.day === today);
   const last = [...points].reverse().find((p) => p.done != null);
   const summary = last
-    ? `Planned ${scope} h. By ${fmtDate(last.day, false)}: ${last.done} h of tasks done, ${last.spent} h worked.`
+    ? `Planned ${scope} h. By ${fmtDate(last.day, false)}: ${last.spent} h worked, ${last.done} h of tasks finished.`
     : `Planned ${scope} h. The sprint hasn't started yet.`;
 
   return (
@@ -34,14 +34,14 @@ export default function BurnUp({ data, today }) {
         ))}
         {ti >= 0 && <line x1={x(ti)} x2={x(ti)} y1={PAD.t} y2={H - PAD.b} className="today-line" />}
         <line x1={PAD.l} x2={W - PAD.r} y1={y(scope)} y2={y(scope)} className="scope" />
-        <polyline points={path("spent")} className="spent" />
         <polyline points={path("done")} className="done" />
-        {points.map((p, i) => p.done != null && <circle key={p.day} cx={x(i)} cy={y(p.done)} r="3" className="done-dot" />)}
+        <polyline points={path("spent")} className="spent" />
+        {points.map((p, i) => p.spent != null && <circle key={p.day} cx={x(i)} cy={y(p.spent)} r="3" className="spent-dot" />)}
       </svg>
       <figcaption>
         <span><i className="key scope" />Planned</span>
-        <span><i className="key done" />Done (estimates of finished tasks)</span>
         <span><i className="key spent" />Worked (timer)</span>
+        <span><i className="key done" />Tasks finished (their estimates)</span>
         <span className="muted">{summary}</span>
       </figcaption>
     </figure>

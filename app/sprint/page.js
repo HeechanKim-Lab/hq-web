@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { loadBoard } from "@/lib/load";
 import { todayISO } from "@/lib/hq";
-import { sprintView, burnup } from "@/lib/core";
+import { sprintView, burnup, estimateAccuracy, suggestSprint } from "@/lib/core";
+import SprintSuggestions from "@/components/SprintSuggestions";
 import BurnUp from "@/components/BurnUp";
 import TimerButton from "@/components/TimerButton";
 import LogTime from "@/components/LogTime";
@@ -26,7 +27,13 @@ export default async function Sprint({ searchParams }) {
   const week = v.sprint.title.match(/W(\d+)/)?.[1];
   const scale = Math.max(v.planned, v.prevFinished || 0, 1);
   const chart = burnup(items, v.sprint, today, cfg.timezone);
+  const CAP = cfg.sprint?.capacity_h;
   const worked = chart.points.filter((p) => p.spent != null).at(-1)?.spent ?? 0;
+  const acc = estimateAccuracy(v.done);
+  // Suggestions from the backlog for this week or a later one: as many estimated hours as last week finished
+  // (or the configured default), always including overdue, due-this-sprint and P0 tasks.
+  const capacity = v.prevFinished > 0 ? v.prevFinished : Number(CAP) || 10;
+  const sugg = v.sprint.startDate >= (v.current?.startDate || today) ? suggestSprint(v, { capacity, today }) : null;
 
   return (
     <>
@@ -44,7 +51,8 @@ export default async function Sprint({ searchParams }) {
         </div>
 
         <div className="hours-panel">
-          <p className="hours-big"><b>{h(v.finished)}</b><span> of {h(v.planned)} h done</span><span className="worked">{h(worked)} h worked</span></p>
+          <p className="hours-big"><b>{h(worked)}</b><span> h worked</span></p>
+          <p className="hours-sub"><b>{h(v.finished)}</b> of {h(v.planned)} h of planned tasks finished</p>
           <div className="tapebar" role="img" aria-label={`Planned hours by area: ${v.byArea.map((a) => `${label(a.area)} ${a.done} of ${a.planned}`).join(", ")}`}>
             {v.byArea.filter((a) => a.planned > 0).map((a) => (
               <span key={a.area} className={`seg a-${a.area}`} style={{ flexGrow: a.planned }}>
@@ -58,6 +66,13 @@ export default async function Sprint({ searchParams }) {
               <li key={a.area}><i className={`dot a-${a.area}`} aria-hidden="true" />{label(a.area)} <b>{h(a.done)}</b>/{h(a.planned)} h</li>
             ))}
           </ul>
+          {acc && (
+            <p className="accuracy">
+              Finished tasks took <b>{Math.round(acc.ratio * 100)}%</b> of their estimates ({h(acc.spent)} h for {h(acc.estimate)} h).
+              {acc.n >= 2 && acc.ratio < 0.8 && " You tend to estimate high."}
+              {acc.n >= 2 && acc.ratio > 1.25 && " Tasks take longer than you plan."}
+            </p>
+          )}
           {v.prevFinished != null && (
             <p className="capacity">
               Last week you finished <b>{h(v.prevFinished)} h</b>.
@@ -97,6 +112,18 @@ export default async function Sprint({ searchParams }) {
             </tbody>
           </table>
         </div>
+      )}
+
+      {sugg && sugg.picks.length > 0 && (
+        <SprintSuggestions
+          key={v.sprint.id + sugg.picks.map((p) => p.item.id).join()}
+          picks={sugg.picks.map((p) => ({ item: { id: p.item.id, number: p.item.number, title: p.item.title, url: p.item.url, area: p.item.area, priority: p.item.priority }, hours: p.hours, guessed: p.guessed, reasons: p.reasons, over: p.over }))}
+          iterationId={v.sprint.id}
+          label={v.isCurrent ? "this week" : `week ${week || ""}`}
+          intro={v.prevFinished > 0
+            ? `Last week you finished ${h(v.prevFinished)} h of tasks; this week has ${h(v.planned)} h planned, so about ${h(sugg.room)} h more fits. Overdue, due-this-week and P0 tasks are suggested anyway.`
+            : `About ${h(capacity)} h of tasks fit a week; ${h(sugg.room)} h are still free. Overdue, due-this-week and P0 tasks are suggested anyway.`}
+        />
       )}
 
       <h2 className="section-title">Backlog and leftovers <span className="count">{v.candidates.length}</span></h2>

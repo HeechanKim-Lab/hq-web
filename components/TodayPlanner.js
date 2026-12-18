@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { scheduleAction } from "@/app/actions";
 import { Tape, Prio, Due, TaskLink } from "@/components/ui";
 import TimerButton from "@/components/TimerButton";
-import { layoutBlocks, minutes, hm, DAY_START, DAY_END } from "@/lib/core";
+import { layoutBlocks, minutes, hm, suggestToday, DAY_START, DAY_END } from "@/lib/core";
 
 const START = minutes(DAY_START), END = minutes(DAY_END);
 const PX_PER_MIN = 1; // 60 px per hour
@@ -46,10 +46,8 @@ export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, a
 
   // A block's length IS the task's estimate (the same number Sprint shows), so changing one changes the other.
   // Only tasks without an estimate, or with a multi-day one (over 10 h), keep a separate length.
-  const place = (id, startMin, lenMin, { resize = false } = {}) => {
-    const t = find(id);
-    if (!t) return;
-    const before = { queue, scheduled };
+  // Where a task lands and what the server stores for its length.
+  const landing = (t, startMin, lenMin, resize) => {
     const est = Number(t.estimate);
     const len = lenMin || t.lenMin || (est > 0 && est <= 10 ? Math.max(15, Math.round((est * 60) / 15) * 15) : 60);
     const s = Math.max(START, Math.min(startMin, END - SNAP));
@@ -66,12 +64,28 @@ export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, a
     }
     const placed = { ...next, startMin: s, lenMin: len, due: today,
       meta: { ...t.meta, time: hm(s), duration_min: length.durationMin > 0 ? len : null } };
-    setQueue(queue.filter((x) => x.id !== id));
-    setScheduled([...scheduled.filter((x) => x.id !== id), placed]);
+    return { placed, length, s };
+  };
+
+  const place = (id, startMin, lenMin, { resize = false } = {}) => placeMany([{ id, startMin, lenMin }], { resize });
+
+  /** Put one or more tasks on the timeline at once (the suggestions' "Place all"); saved one after another. */
+  const placeMany = (list, { resize = false } = {}) => {
+    const moves = list.map(({ id, startMin, lenMin }) => {
+      const t = find(id);
+      return t && { t, ...landing(t, startMin, lenMin, resize) };
+    }).filter(Boolean);
+    if (!moves.length) return;
+    const before = { queue, scheduled };
+    const ids = new Set(moves.map((m) => m.t.id));
+    setQueue(queue.filter((x) => !ids.has(x.id)));
+    setScheduled([...scheduled.filter((x) => !ids.has(x.id)), ...moves.map((m) => m.placed)]);
     setError("");
     start(async () => {
-      const r = await scheduleAction(id, { due: today, time: hm(s), ...length });
-      if (r?.error) { setQueue(before.queue); setScheduled(before.scheduled); setError(`Couldn't schedule "${t.title}": ${r.error}`); }
+      for (const m of moves) {
+        const r = await scheduleAction(m.t.id, { due: today, time: hm(m.s), ...m.length });
+        if (r?.error) { setQueue(before.queue); setScheduled(before.scheduled); setError(`Couldn't schedule "${m.t.title}": ${r.error}`); return; }
+      }
     });
   };
 
@@ -101,6 +115,10 @@ export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, a
 
   const dragged = dragId ? find(dragId) : null;
 
+  // Suggested times: today's most urgent unplanned tasks in the free gaps from now on (after mount: needs the clock).
+  const suggestions = useMemo(() => (now == null ? [] : suggestToday(queue, blocks, { nowMin: now, today, dayStart: START, dayEnd: END })),
+    [queue, blocks, now, today]);
+
   return (
     <div className="planner">
       <section
@@ -111,6 +129,27 @@ export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, a
       >
         <h2>To plan <span className="count">{queue.length}</span></h2>
         <p className="muted small">Overdue, due today, in progress, and this week&apos;s sprint.</p>
+        {suggestions.length > 0 && (
+          <div className="suggest-today" role="group" aria-label="Suggested times">
+            <div className="st-head">
+              <b>Suggested</b>
+              <button className="btn small" onClick={() => placeMany(suggestions.map((x) => ({ id: x.item.id, startMin: x.startMin, lenMin: x.lenMin })))}>
+                Place all
+              </button>
+            </div>
+            <p className="muted small st-note">Free time from now on, most urgent first.</p>
+            <ul>
+              {suggestions.map((x) => (
+                <li key={x.item.id}>
+                  <span className="st-time">{hm(x.startMin)}–{hm(x.startMin + x.lenMin)}</span>
+                  <span className="st-main"><span className="st-title">{x.item.title}</span><span className="st-why">{x.reason}</span></span>
+                  <button className="btn quiet small" aria-label={`Place ${x.item.title} at ${hm(x.startMin)}`}
+                    onClick={() => place(x.item.id, x.startMin, x.lenMin)}>Place</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {queue.length === 0 && <p className="column-empty">Nothing left to plan. Nice.</p>}
         {queue.map((t) => (
           <article key={t.id} className={`qcard ${dragId === t.id ? "dragging" : ""}`} {...dragProps(t.id)}>

@@ -195,7 +195,8 @@ with sync_playwright() as p:
         pg.get_by_role("link", name="Sprint", exact=True).click()
         pg.wait_for_url("**/sprint")
         expect(pg.locator(".week-num")).to_have_text(str(WEEK))
-        expect(pg.get_by_text("of 8 h done")).to_be_visible()  # 3 + 2 + 3 planned in W51
+        expect(pg.locator(".hours-big")).to_contain_text("h worked")
+        expect(pg.locator(".hours-sub")).to_contain_text("of 8 h of planned tasks finished")  # 3 + 2 + 3 planned in W51
         expect(pg.get_by_text("Last week you finished")).to_be_visible()
         expect(pg.locator(".notice")).to_contain_text("no estimate")
     check("Sprint: week, hours, capacity, missing-estimate notice", sprint_view)
@@ -225,7 +226,7 @@ with sync_playwright() as p:
         expect(inp).to_have_value("2.5", timeout=10000)  # rounded to quarter hours
         it = next(i for i in state()["items"].values() if i["issue"] and state()["issues"][str(i["issue"])]["title"] == "RNA extraction F2 lines")
         assert it["values"].get("Estimate") == 2.5, it["values"]
-        expect(pg.get_by_text("of 10.5 h done")).to_be_visible(timeout=10000)
+        expect(pg.locator(".hours-sub")).to_contain_text("of 10.5 h of planned tasks finished", timeout=10000)
     check("Sprint: estimate saves (rounded to ¼ h) and totals update", estimate_ok)
 
     def worked_column_aligned():
@@ -256,6 +257,19 @@ with sync_playwright() as p:
         it = next(i for i in state()["items"].values() if i["issue"] and state()["issues"][str(i["issue"])]["title"] == "Re-run QIIME2 denoising")
         assert it["values"].get("Sprint") == "w1", it["values"]  # w1 = this week in mock.mjs
     check("Sprint: backlog task pulled into this week", pull_in)
+
+    def sprint_suggest():
+        panel = pg.get_by_role("region", name="Suggested for this week")
+        expect(panel).to_be_visible(timeout=10000)
+        row = panel.locator("li", has_text="Order TURBO DNase")
+        expect(row).to_contain_text("overdue")
+        expect(row).to_contain_text("left over from")
+        n = panel.locator("li").count()
+        panel.get_by_role("button", name=re.compile(rf"Add {n} to this week")).click()
+        wait_until(lambda: item_by_title("Order TURBO DNase")[1]["values"].get("Sprint") == "w1", msg="moved into this week")
+        expect(pg.locator(".suggest li", has_text="Order TURBO DNase")).to_have_count(0, timeout=10000)  # no longer suggested
+        expect(pg.locator("table").first.get_by_text("Order TURBO DNase")).to_be_visible()
+    check("Sprint: suggestions from the backlog (overdue first, with reasons) are added in one go", sprint_suggest)
 
     def sprint_nav():
         pg.get_by_role("link", name="Next").click()
@@ -359,6 +373,58 @@ with sync_playwright() as p:
         ta.fill("")
     check("Prompt: '/' focuses the prompt; 'p0' overrides Gemini's priority", slash_and_tokens)
 
+    def prompt_command_change():
+        n = item_by_title("Re-run QIIME2 denoising")[0]["number"]
+        ta = pg.get_by_label("Describe tasks to add")
+        ta.fill(f"#{n} in review"); ta.press("Enter")
+        ch = pg.locator(".change", has_text="Re-run QIIME2 denoising")
+        expect(ch).to_contain_text("Todo → In review", timeout=10000)
+        pg.get_by_role("button", name="Change 1").click()
+        expect(pg.locator(".dock-msg.ok")).to_contain_text(f"Changed #{n}", timeout=10000)
+        assert item_by_title("Re-run QIIME2 denoising")[1]["values"]["Status"] == "In review"
+        ta.fill(f"#{n} todo"); ta.press("Enter")
+        expect(pg.locator(".change")).to_contain_text("In review → Todo", timeout=10000)
+        pg.get_by_role("button", name="Change 1").click()
+        expect(pg.locator(".dock-msg.ok")).to_contain_text(f"Changed #{n}", timeout=10000)
+        assert item_by_title("Re-run QIIME2 denoising")[1]["values"]["Status"] == "Todo"
+        ta.fill("#999999 done"); ta.press("Enter")
+        expect(pg.get_by_text("No task or change found")).to_be_visible(timeout=10000)
+        ta.press("Escape")
+    check("Prompt: '#22 in review' changes a task without AI; unknown numbers are ignored", prompt_command_change)
+
+    def prompt_ai_change():
+        ta = pg.get_by_label("Describe tasks to add")
+        ta.fill("TURBO arrived, so that's done. Next I need to plate the transformants"); ta.press("Enter")
+        expect(pg.locator(".change", has_text="Order TURBO DNase")).to_contain_text("→ Done", timeout=10000)
+        expect(pg.locator(".change")).to_have_count(1)  # the made-up #99999 is dropped
+        expect(pg.get_by_label("Title", exact=True)).to_have_value("Plate the transformants")
+        pg.get_by_role("button", name="Add 1 task, change 1").click()
+        expect(pg.locator(".dock-msg.ok")).to_contain_text("Changed", timeout=15000)
+        expect(pg.locator(".dock-msg.ok")).to_contain_text("Added")
+        iss, it = item_by_title("Order TURBO DNase")
+        assert iss["state"] == "CLOSED" and it["values"]["Status"] == "Done", (iss["state"], it["values"])
+        assert item_by_title("Plate the transformants")[0]["labels"] == ["area:wet"]
+    check("Prompt: one message adds a task and finishes another (Gemini sees the board)", prompt_ai_change)
+
+    def today_suggest():
+        pg.get_by_role("link", name="Today", exact=True).click()
+        pg.wait_for_url("**/today")
+        seoul_h = datetime.now(timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo("Asia/Seoul")).hour
+        panel = pg.get_by_role("group", name="Suggested times")
+        if seoul_h >= 21:
+            return  # little of the day left: suggestions may rightly be empty
+        expect(panel).to_be_visible(timeout=10000)
+        first = panel.locator("li").first
+        title = first.locator(".st-title").inner_text()
+        when = first.locator(".st-time").inner_text().split("–")[0]
+        first.get_by_role("button", name=re.compile("^Place ")).click()
+        block = pg.locator(".block.task", has_text=title)
+        expect(block).to_contain_text(when, timeout=10000)
+        wait_until(lambda: f'"time": "{when}"' in item_by_title(title)[0]["body"], msg="suggested time saved")
+        block.get_by_role("button", name=re.compile("^Remove ")).click()
+        wait_until(lambda: f'"time": "{when}"' not in item_by_title(title)[0]["body"], msg="removed again")
+    check("Today: suggested times fit free gaps; Place puts the task there", today_suggest)
+
     def today_planner():
         pg.get_by_role("link", name="Today", exact=True).click()
         pg.wait_for_url("**/today")
@@ -378,7 +444,7 @@ with sync_playwright() as p:
         iss = [i for i in s["issues"].values() if i["title"] == "Algorithm HW 5"][0]
         it = [i for i in s["items"].values() if i["issue"] == iss["number"]][0]
         assert '"time": "10:00"' in iss["body"] and it["values"]["Due"] == TODAY.isoformat(), (iss["body"], it["values"])
-        assert s["dispatches"] > before, "calendar not refreshed"
+        wait_until(lambda: state()["dispatches"] > before, msg="calendar refreshed")
         expect(block).to_contain_text("10:00–13:00")  # its 3 h estimate is the block's length
         assert "duration_min" not in iss["body"] or '"duration_min": null' in iss["body"], iss["body"]
         n = state()["dispatches"]
