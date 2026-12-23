@@ -399,6 +399,17 @@ with sync_playwright() as p:
         expect(pg.locator("article", has_text="qPCR plate estimate test")).to_contain_text("1.5h")
     check("Prompt: an estimate in the note ('1.5h') is saved and shows on Board and Sprint", prompt_estimate)
 
+    def prompt_estimates_per_line():
+        ta = pg.get_by_label("Describe tasks to add")
+        ta.fill("Reading Research_Gap_Novelty_Manual_KR.docx by PI, study, 2h\nResearch_Gap_50_Prompts_KR.docx by PI, study, 1.5h\nChatGPT_Research_Gap_wholeprocess.docx by PI, study, 30 min")
+        ta.press("Enter")
+        ests = pg.get_by_label("Estimate hours")
+        expect(ests).to_have_count(3, timeout=10000)
+        assert [ests.nth(i).input_value() for i in range(3)] == ["2", "1.5", "0.5"], [ests.nth(i).input_value() for i in range(3)]
+        pg.get_by_role("button", name="Cancel").click()
+        ta.fill("")
+    check("Prompt: several tasks, one per line: each gets its own line's estimate", prompt_estimates_per_line)
+
     def prompt_command_change():
         n = item_by_title("Re-run QIIME2 denoising")[0]["number"]
         ta = pg.get_by_label("Describe tasks to add")

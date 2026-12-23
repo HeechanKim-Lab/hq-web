@@ -134,4 +134,17 @@ test("estimates said in a note: '2h', '90 min', '1h 30m', '2시간'; Korean cloc
   assert.equal(d.title, "qPCR plate");
   const two = finalizeDrafts([{ title: "A", area: "work", estimate: 3 }, { title: "B", area: "work" }], { text: "A 3h and B 2h", cfg: c, today: "2026-12-23", now: "10:00" });
   assert.deepEqual(two.map((x) => x.estimate), [3, null], "with several tasks only Gemini's per-task estimate counts");
+  // several tasks, one per line: each line's own duration, even when Gemini gives none
+  const note = "Read Research_Gap_Novelty_Manual_KR.docx by PI, study, 2h\nResearch_Gap_50_Prompts_KR.docx by PI, study, 1.5h\nChatGPT_Claude_Research_Manual_wholeprocess.docx by PI, study, 90 min";
+  const three = finalizeDrafts([
+    { title: "Read Research Gap Novelty Manual KR by PI", area: "work" },
+    { title: "Read Research_Gap_50_Prompts_KR.docx 1.5h", area: "work" },
+    { title: "Read ChatGPT Claude Research Manual", area: "work" },
+  ], { text: note, cfg: c, today: "2026-12-23", now: "10:00" });
+  assert.deepEqual(three.map((x) => x.estimate), [2, 1.5, 1.5]);
+  assert.equal(three[1].title, "Read Research_Gap_50_Prompts_KR.docx", "the duration is taken out of the title");
+  // lines out of order or merged: matched by words, and a line claimed by two tasks is left alone
+  const mixed = finalizeDrafts([{ title: "Prompts list", area: "work" }, { title: "Novelty manual", area: "work" }],
+    { text: "novelty manual 3h\nthen\nprompts list 1h", cfg: c, today: "2026-12-23", now: "10:00" });
+  assert.deepEqual(mixed.map((x) => x.estimate), [1, 3]);
 });

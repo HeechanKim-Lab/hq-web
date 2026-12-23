@@ -198,6 +198,8 @@ function gemini(text, system = "") {
   }
   if (/SWE exam/i.test(text)) tasks.push({ title: "Prepare for SWE exam", area: "study", type: "reading", course: "swe", due: "", time: "", priority: "P0" });
   if (/milk/i.test(text)) tasks.push({ title: "Buy milk", area: "none", priority: "P2" });
+  // One task per line, and (like a real model sometimes does) no estimates even though each line says one.
+  if (/Research_Gap/.test(text)) for (const l of text.split("\n")) tasks.push({ title: `Read ${l.split(" by ")[0].replace(/^Read(ing)?\s+/i, "")}`, area: "study", priority: "P2" });
   if (/FAILFIELD/.test(text)) tasks.push({ title: "FAILFIELD task", area: "dry", priority: "P2", due: add(today, 3) });
   if (/qPCR friday/i.test(text)) tasks.push({ title: "qPCR plate", area: "wet", proj: "wetlab", due: add(today, 2), time: "2:00 PM", priority: "P1" });
   return [200, { candidates: [{ content: { parts: [{ text: JSON.stringify({ tasks, changes }) }] } }] }];
