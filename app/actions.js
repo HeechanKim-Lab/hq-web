@@ -199,13 +199,21 @@ async function freshItem(ctx, itemId) {
   return { item, items };
 }
 
-export async function timerAction(itemId, run) {
+/** When the button was pressed, from the browser; the server's own clock if that's missing or more than 2 minutes off. */
+function clickTime(at) {
+  const t = Number(at);
+  const now = Date.now();
+  return Number.isFinite(t) && Math.abs(now - t) < 120_000 ? Math.min(t, now) : now;
+}
+
+export async function timerAction(itemId, run, at = null) {
   try {
     const ctx = await need();
     const { item, items } = await freshItem(ctx, itemId);
     let out = { ok: true };
-    if (run) await hq.startTimer(ctx, item, items.filter((i) => i.meta?.timer));
-    else out = { ok: true, ...(await hq.stopTimerFor(ctx, item)) }; // reads the issue itself: the cached board may not know the timer yet
+    const when = clickTime(at);
+    if (run) await hq.startTimer(ctx, item, items.filter((i) => i.meta?.timer), when);
+    else out = { ok: true, ...(await hq.stopTimerFor(ctx, item, null, when)) }; // reads the issue itself: the cached board may not know the timer yet
     await wrote(ctx);
     return out;
   } catch (e) {

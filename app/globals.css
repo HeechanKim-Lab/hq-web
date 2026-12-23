@@ -556,3 +556,8 @@ textarea.links { min-height: 84px; font-family: ui-monospace, SFMono-Regular, Me
 .change-diff { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .diff { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
 @media (max-width: 720px) { .change { grid-template-columns: 20px minmax(0, 1fr); } .change-diff { grid-column: 2; justify-content: flex-start; } }
+
+/* Task box: estimate on a draft */
+.est-in { display: inline-flex; align-items: center; gap: 4px; }
+.est-in input { width: 3.6em; text-align: right; }
+.est-in span { color: var(--muted); font-size: 13px; }

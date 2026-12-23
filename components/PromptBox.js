@@ -131,6 +131,11 @@ export default function PromptBox({ areas = [], ai = true }) {
                 </select>
                 <input type="date" value={d.due} aria-label="Due date" onChange={(e) => edit(i, "due", e.target.value)} />
                 <input type="time" value={d.time} aria-label="Time" onChange={(e) => edit(i, "time", e.target.value)} />
+                <label className="est-in" title="Estimate in hours (also the block's length on Today)">
+                  <input inputMode="decimal" value={d.estimate ?? ""} placeholder="–" aria-label="Estimate hours" size={3}
+                    onChange={(e) => edit(i, "estimate", e.target.value.replace(/[^0-9.]/g, ""))} />
+                  <span aria-hidden="true">h</span>
+                </label>
                 <select value={d.priority} aria-label="Priority" onChange={(e) => edit(i, "priority", e.target.value)}>
                   {["P0", "P1", "P2"].map((p) => <option key={p}>{p}</option>)}
                 </select>

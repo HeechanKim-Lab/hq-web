@@ -158,6 +158,16 @@ with sync_playwright() as p:
             row.get_by_role("button", name=re.compile("Start timer")).click()
             expect(row.locator(".timer.on")).to_be_visible(timeout=600)
             assert time.time() - t0 < 0.9, time.time() - t0
+            # the clock never jumps back when the server's answer arrives (it saves the moment ▶ was pressed)
+            secs, after = [], 0
+            stop_btn = row.get_by_role("button", name=re.compile("Stop timer"))
+            for _ in range(80):  # until the save (and the page refresh after it) is done, then a little longer
+                m, sec = row.locator(".timer-clock").inner_text().split(":")[-2:]
+                secs.append(int(m) * 60 + int(sec)); time.sleep(0.4)
+                if stop_btn.is_enabled():
+                    after += 1
+                    if after > 5: break
+            assert all(b >= a for a, b in zip(secs, secs[1:])), secs
             wait_until(lambda: '"timer"' in item_by_title("Algorithm HW 5")[0]["body"], timeout=20, msg="timer saved")
             stop = row.get_by_role("button", name=re.compile("Stop timer"))
             expect(stop).to_be_enabled(timeout=20000)
@@ -372,6 +382,22 @@ with sync_playwright() as p:
         pg.get_by_role("button", name="Cancel").click()
         ta.fill("")
     check("Prompt: '/' focuses the prompt; 'p0' overrides Gemini's priority", slash_and_tokens)
+
+    def prompt_estimate():
+        ta = pg.get_by_label("Describe tasks to add")
+        ta.fill("qPCR friday 2pm 1.5h"); ta.press("Enter")
+        est = pg.get_by_label("Estimate hours")
+        expect(est).to_have_value("1.5", timeout=10000)  # Gemini (the fake one) gave none: read from the note
+        pg.get_by_label("Title", exact=True).fill("qPCR plate estimate test")
+        pg.get_by_role("button", name="Add 1 task").click()
+        expect(pg.locator(".dock-msg.ok")).to_contain_text("Added", timeout=15000)
+        it = item_by_title("qPCR plate estimate test")[1]
+        assert it["values"].get("Estimate") == 1.5, it["values"]
+        pg.goto(LOCAL + "/sprint")
+        expect(pg.get_by_label("Estimate in hours for qPCR plate estimate test")).to_have_value("1.5", timeout=10000)
+        pg.goto(LOCAL + "/")
+        expect(pg.locator("article", has_text="qPCR plate estimate test")).to_contain_text("1.5h")
+    check("Prompt: an estimate in the note ('1.5h') is saved and shows on Board and Sprint", prompt_estimate)
 
     def prompt_command_change():
         n = item_by_title("Re-run QIIME2 denoising")[0]["number"]
@@ -704,11 +730,12 @@ with sync_playwright() as p:
             expect(nav.get_by_role("link", name=name)).to_be_visible()
         # no Gemini on this server: one task per message, shortcuts and plain times still work
         ta = cp.get_by_label("Describe tasks to add")
-        ta.fill("Write the report tomorrow 3pm #side-project p1"); ta.press("Enter")
+        ta.fill("Write the report tomorrow 3pm 2h #side-project p1"); ta.press("Enter")
         expect(cp.get_by_label("Title", exact=True)).to_have_value("Write the report", timeout=10000)
         expect(cp.get_by_label("Area", exact=True)).to_have_value("side-project")
         expect(cp.get_by_label("Time", exact=True)).to_have_value("15:00")
         expect(cp.get_by_label("Priority", exact=True)).to_have_value("P1")
+        expect(cp.get_by_label("Estimate hours")).to_have_value("2")
         due = cp.get_by_label("Due date", exact=True).input_value()
         berlin = datetime.now(timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo("Europe/Berlin")).date()
         assert due == (berlin + timedelta(days=1)).isoformat(), due
@@ -719,6 +746,7 @@ with sync_playwright() as p:
         assert iss["repo"] == "bea/hq" and iss["labels"] == ["area:side-project"], iss
         it = next(i for i in st["items"].values() if i["issue"] == iss["number"])
         assert it["values"]["Area"] == "Side project" and it["values"]["Status"] == "Todo" and it["values"].get("Sprint"), it["values"]
+        assert it["values"].get("Estimate") == 2, it["values"]
         cp.goto(CLOUD + "/")
         card = cp.locator("article", has_text="Write the report")
         expect(card.locator(".tape.a-side-project")).to_have_text("Side project")

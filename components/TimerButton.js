@@ -17,7 +17,12 @@ export default function TimerButton({ item, compact = false }) {
   const [msg, setMsg] = useState("");
   const [pending, start] = useTransition();
 
-  useEffect(() => { setRunning(!!startedAt); setSince(startedAt); }, [startedAt]);
+  // The server saves the moment you pressed ▶ (sent along below), so its time and the clock here agree.
+  // If the two still differ by a little (an older server), keep the earlier one so the clock never jumps back.
+  useEffect(() => {
+    setRunning(!!startedAt);
+    setSince((s) => (startedAt && s && Math.abs(startedAt - s) < 120_000 ? Math.min(s, startedAt) : startedAt));
+  }, [startedAt]);
   useEffect(() => {
     if (!running) return;
     setNow(Date.now());
@@ -30,9 +35,10 @@ export default function TimerButton({ item, compact = false }) {
     setMsg("");
     const next = !running;
     // Show the change at once. (State set inside a transition would only appear when GitHub has answered.)
-    setRunning(next); setSince(next ? Date.now() : null);
+    const at = Date.now();
+    setRunning(next); setSince(next ? at : null);
     start(async () => {
-      const r = await timerAction(item.id, next);
+      const r = await timerAction(item.id, next, at);
       if (r?.error) { setRunning(!next); setSince(startedAt); setMsg(r.error); }
       else if (!next && r?.capped) setMsg("Counted 12 h: the timer ran longer than that.");
     });

@@ -117,3 +117,21 @@ test("changes are checked against the board: unknown, impossible and no-op chang
   assert.deepEqual(finalizeChanges([{ number: 22, sprint: "none" }], items, { cfg, iterations: its, today: TODAY })[0].to, { sprint: { id: "", title: "Backlog" } });
   assert.deepEqual(finalizeChanges("nope", items, { cfg, iterations: its, today: TODAY }), []);
 });
+
+test("estimates said in a note: '2h', '90 min', '1h 30m', '2시간'; Korean clock times are not durations", async () => {
+  const { estimateFromText, finalizeDrafts } = await import("../lib/core.js");
+  assert.equal(estimateFromText("qPCR Fri 2pm 2h"), 2);
+  assert.equal(estimateFromText("read paper 90 min"), 1.5);
+  assert.equal(estimateFromText("analysis 1h 30m"), 1.5);
+  assert.equal(estimateFromText("1.5 hours of reading"), 1.5);
+  assert.equal(estimateFromText("실험 정리 2시간"), 2);
+  assert.equal(estimateFromText("오후 2시 30분 미팅"), null);
+  assert.equal(estimateFromText("meet at 14:30 tomorrow 2pm"), null);
+  assert.equal(estimateFromText("P2 #work"), null);
+  const c = { areas: { work: { option: "Work" } }, types: {}, projects: {}, courses: {}, default_priority: "P2", priorities: ["P0", "P1", "P2"] };
+  const [d] = finalizeDrafts([{ title: "qPCR plate 2h", area: "work", priority: "P2" }], { text: "qPCR plate 2h", cfg: c, today: "2026-12-23", now: "10:00" });
+  assert.equal(d.estimate, 2);
+  assert.equal(d.title, "qPCR plate");
+  const two = finalizeDrafts([{ title: "A", area: "work", estimate: 3 }, { title: "B", area: "work" }], { text: "A 3h and B 2h", cfg: c, today: "2026-12-23", now: "10:00" });
+  assert.deepEqual(two.map((x) => x.estimate), [3, null], "with several tasks only Gemini's per-task estimate counts");
+});
