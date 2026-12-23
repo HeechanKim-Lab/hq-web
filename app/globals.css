@@ -561,3 +561,7 @@ textarea.links { min-height: 84px; font-family: ui-monospace, SFMono-Regular, Me
 .est-in { display: inline-flex; align-items: center; gap: 4px; }
 .est-in input { width: 3.6em; text-align: right; }
 .est-in span { color: var(--muted); font-size: 13px; }
+
+/* Long titles (file names, URLs) wrap inside their box instead of running out of it */
+.card, .card-title, .task-link, .st-title, .block, .change-task, .draft input { min-width: 0; overflow-wrap: anywhere; }
+table.tasks td:first-child { overflow-wrap: anywhere; min-width: 14em; }
