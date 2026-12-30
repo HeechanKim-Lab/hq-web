@@ -52,3 +52,14 @@ test("long lines fold at 75 octets without splitting characters", () => {
 test("feed file names", () => {
   assert.equal(feedFile(cfg, "work"), "hq-work.ics");
 });
+
+test("worked sessions become their own events", () => {
+  const items = [item({ id: "W", number: 7, title: "Thesis", due: null, meta: { work: [["2026-12-16T05:10:00Z", "2026-12-16T06:40:00Z"], ["2026-08-01T00:00:00Z", "2026-08-01T01:00:00Z"]] } })];
+  const ics = buildIcs(items, cfg, "work", { today: "2026-12-17", now: new Date("2026-12-17T00:00:00Z") });
+  assert.match(ics, /UID:hq-hq-7-work-20261216T051000Z@ada/);
+  assert.match(ics, /SUMMARY:⏱ 💼 Thesis/);
+  assert.match(ics, /DTSTART:20261216T051000Z\r\nDTEND:20261216T064000Z/);
+  assert.match(ics, /DESCRIPTION:Worked 1.5 h \(timer\)/);
+  assert.doesNotMatch(ics, /20260801/, "older than 60 days: left out");
+  assert.doesNotMatch(buildIcs(items, cfg, "life", { today: "2026-12-17" }), /Thesis/);
+});

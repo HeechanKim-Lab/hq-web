@@ -202,7 +202,7 @@ with sync_playwright() as p:
 
     # ---------- sprint
     def sprint_view():
-        pg.get_by_role("link", name="Sprint", exact=True).click()
+        pg.get_by_role("navigation", name="Views").get_by_role("link", name="Sprint", exact=True).click()
         pg.wait_for_url("**/sprint")
         expect(pg.locator(".week-num")).to_have_text(str(WEEK))
         expect(pg.locator(".hours-big")).to_contain_text("h worked")
@@ -444,7 +444,7 @@ with sync_playwright() as p:
     check("Prompt: one message adds a task and finishes another (Gemini sees the board)", prompt_ai_change)
 
     def today_suggest():
-        pg.get_by_role("link", name="Today", exact=True).click()
+        pg.get_by_role("navigation", name="Views").get_by_role("link", name="Today", exact=True).click()
         pg.wait_for_url("**/today")
         seoul_h = datetime.now(timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo("Asia/Seoul")).hour
         panel = pg.get_by_role("group", name="Suggested times")
@@ -462,8 +462,22 @@ with sync_playwright() as p:
         wait_until(lambda: f'"time": "{when}"' not in item_by_title(title)[0]["body"], msg="removed again")
     check("Today: suggested times fit free gaps; Place puts the task there", today_suggest)
 
+    def worked_lane():
+        pg.goto(LOCAL + "/today")
+        bars = pg.locator(".worked-bar")
+        expect(bars.first).to_be_attached(timeout=10000)  # the timer sessions stopped earlier today
+        label = bars.first.get_attribute("aria-label")
+        assert label.startswith("Worked ") and ":" in label, label
+        expect(pg.locator(".tl-legend")).to_contain_text("actually worked")
+        pg.goto(LOCAL + "/calendar")
+        expect(pg.locator(".day.today .day-worked")).to_contain_text("h")
+        s = state()
+        bodies = [i["body"] for i in s["issues"].values() if '"work"' in i["body"]]
+        assert bodies, "no timer session saved"
+    check("Worked time: timer sessions show as a lane on Today and as hours per day in Calendar", worked_lane)
+
     def today_planner():
-        pg.get_by_role("link", name="Today", exact=True).click()
+        pg.get_by_role("navigation", name="Views").get_by_role("link", name="Today", exact=True).click()
         pg.wait_for_url("**/today")
         queue = pg.get_by_role("region", name="To plan today")
         expect(queue.get_by_role("link", name="Algorithm HW 5")).to_be_visible()
@@ -490,7 +504,7 @@ with sync_playwright() as p:
         wait_until(lambda: item_by_title("Algorithm HW 5")[1]["values"].get("Estimate") == 1.5, msg="length → Estimate")
         wait_until(lambda: state()["dispatches"] > n, msg="calendar refreshed after a length change")
         # …and the other way round: the estimate set in Sprint is the block's length in Today
-        pg.get_by_role("link", name="Sprint", exact=True).click()
+        pg.get_by_role("navigation", name="Views").get_by_role("link", name="Sprint", exact=True).click()
         pg.wait_for_url("**/sprint")
         est = pg.get_by_label("Estimate in hours for Algorithm HW 5")
         expect(est).to_have_value("1.5", timeout=10000)
@@ -498,15 +512,20 @@ with sync_playwright() as p:
         est.fill("2"); est.press("Enter")
         wait_until(lambda: item_by_title("Algorithm HW 5")[1]["values"].get("Estimate") == 2, msg="estimate saved")
         wait_until(lambda: state()["dispatches"] > n, msg="calendar refreshed after an estimate change")
-        pg.get_by_role("link", name="Today", exact=True).click()
+        pg.get_by_role("navigation", name="Views").get_by_role("link", name="Today", exact=True).click()
         pg.wait_for_url("**/today")
         block = pg.locator(".block.task", has_text="Algorithm HW 5")
         expect(block).to_contain_text("10:00–12:00", timeout=10000)
         # drag a second task onto the timeline (HTML5 drag and drop)
         canvas = pg.locator(".tl-canvas")
         canvas.scroll_into_view_if_needed()
-        pg.locator(".qcard", has_text="Re-run QIIME2 denoising").drag_to(canvas, target_position={"x": 300, "y": 14 * 60 - 7 * 60})
-        expect(pg.locator(".block.task", has_text="Re-run QIIME2 denoising")).to_contain_text("14:00–", timeout=10000)
+        pg.locator(".qcard", has_text="Re-run QIIME2 denoising").drag_to(canvas, source_position={"x": 20, "y": 4}, target_position={"x": 300, "y": 14 * 60 - 7 * 60})
+        qb = pg.locator(".block.task", has_text="Re-run QIIME2 denoising")
+        expect(qb).to_contain_text("14:00–15:00", timeout=10000)
+        # move it by its middle: the block's top follows the pointer's grab point (lands 2 h later, not 1.5 h)
+        wait_until(lambda: '"time": "14:00"' in item_by_title("Re-run QIIME2 denoising")[0]["body"], msg="placed")
+        qb.drag_to(canvas, source_position={"x": 200, "y": 30}, target_position={"x": 300, "y": 16 * 60 - 7 * 60 + 30})
+        expect(qb).to_contain_text("16:00–17:00", timeout=10000)
         block.get_by_role("button", name=re.compile("Remove Algorithm HW 5")).click()
         expect(queue.get_by_role("link", name="Algorithm HW 5")).to_be_visible(timeout=10000)
         wait_until(lambda: '"time"' not in item_by_title("Algorithm HW 5")[0]["body"], msg="time cleared on GitHub")
@@ -514,7 +533,7 @@ with sync_playwright() as p:
 
     # ---------- calendar & roadmap
     def calendar():
-        pg.get_by_role("link", name="Calendar", exact=True).click()
+        pg.get_by_role("navigation", name="Views").get_by_role("link", name="Calendar", exact=True).click()
         pg.wait_for_url("**/calendar")
         expect(pg.get_by_role("heading", name=month_label(TODAY))).to_be_visible()
         pg.goto(LOCAL + f"/calendar?m={QPCR_DAY:%Y-%m}")
@@ -565,7 +584,7 @@ with sync_playwright() as p:
         pg.goto(LOCAL + "/")
         pg.evaluate("""() => { window.__seen = []; const el = document.querySelector('.navbar-progress');
           new MutationObserver(() => window.__seen.push(el.className)).observe(el, {attributes: true}); }""")
-        pg.get_by_role("link", name="Roadmap", exact=True).click()
+        pg.get_by_role("navigation", name="Views").get_by_role("link", name="Roadmap", exact=True).click()
         pg.wait_for_url("**/roadmap"); time.sleep(0.6)
         seen = pg.evaluate("window.__seen")
         assert any("loading" in c for c in seen) and any("done" in c for c in seen), seen

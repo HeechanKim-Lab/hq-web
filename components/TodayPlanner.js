@@ -15,7 +15,7 @@ function nowMinutes(tz) {
   return minutes(p);
 }
 
-export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, appleError, appleOn, tz }) {
+export default function TodayPlanner({ today, queue: q0, scheduled: s0, worked = [], apple, appleError, appleOn, tz }) {
   const [queue, setQueue] = useState(q0);
   const [scheduled, setScheduled] = useState(s0);
   const [error, setError] = useState("");
@@ -101,16 +101,30 @@ export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, a
     });
   };
 
+  // Where in the task you grabbed it (minutes from its top), so the landing spot stays under your pointer:
+  // grab a block by its middle and the ghost moves with that middle, like the picture the browser drags.
+  const grab = useRef(0);
+
+  /** The start minute for a pointer position, keeping the grab point under the pointer. */
   const minuteAt = (clientY) => {
     const rect = grid.current.querySelector(".tl-canvas").getBoundingClientRect();
-    const m = START + (clientY - rect.top) / PX_PER_MIN;
-    return Math.round(m / SNAP) * SNAP;
+    const m = START + (clientY - rect.top) / PX_PER_MIN - grab.current;
+    return Math.max(START, Math.min(END - SNAP, Math.round(m / SNAP) * SNAP));
   };
 
   const dragProps = (id) => ({
     draggable: true,
-    onDragStart: (e) => { e.dataTransfer.setData("text/hq-item", id); e.dataTransfer.effectAllowed = "move"; setDragId(id); },
-    onDragEnd: () => { setDragId(null); setGhost(null); },
+    onDragStart: (e) => {
+      e.dataTransfer.setData("text/hq-item", id);
+      e.dataTransfer.effectAllowed = "move";
+      const t = find(id);
+      const box = e.currentTarget.getBoundingClientRect();
+      // Blocks on the timeline are drawn to scale; a card from the list isn't, so only its top part counts.
+      const off = (e.clientY - box.top) / PX_PER_MIN;
+      grab.current = Math.max(0, Math.min(off, (t?.lenMin || 60) - SNAP));
+      setDragId(id);
+    },
+    onDragEnd: () => { setDragId(null); setGhost(null); grab.current = 0; },
   });
 
   const dragged = dragId ? find(dragId) : null;
@@ -199,12 +213,23 @@ export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, a
                 {hm(ghost)}–{hm(ghost + (dragged.lenMin || 60))}
               </div>
             )}
+            {/* The "worked" lane on the right: when the timer actually ran today (live while it runs). */}
+            {worked.map((w, i) => {
+              const end = w.running && now != null ? Math.max(w.startMin + 1, now) : w.endMin;
+              const s0 = Math.max(w.startMin, START), e0 = Math.min(end, END);
+              if (e0 <= s0) return null;
+              const label = `Worked ${hm(w.startMin)}–${hm(end)}: ${w.title}`;
+              return (
+                <div key={i} className={`worked-bar a-${w.area} ${w.running ? "running" : ""}`} title={label} aria-label={label}
+                  style={{ top: (s0 - START) * PX_PER_MIN, height: Math.max(3, (e0 - s0) * PX_PER_MIN) }} />
+              );
+            })}
             {blocks.map((b) => {
               const style = {
                 top: (Math.max(b.startMin, START) - START) * PX_PER_MIN,
                 height: Math.max((Math.min(b.endMin, END) - Math.max(b.startMin, START)) * PX_PER_MIN - 2, 18),
-                left: `calc(56px + (100% - 64px) * ${b.col / b.cols})`,
-                width: `calc((100% - 64px) / ${b.cols} - 4px)`,
+                left: `calc(56px + (100% - 84px) * ${b.col / b.cols})`,
+                width: `calc((100% - 84px) / ${b.cols} - 4px)`,
               };
               if (b.kind === "apple") {
                 return (
@@ -232,6 +257,7 @@ export default function TodayPlanner({ today, queue: q0, scheduled: s0, apple, a
             })}
           </div>
         </div>
+        {worked.length > 0 && <p className="tl-legend"><i aria-hidden="true" />Bars on the right: when you actually worked (timer)</p>}
         {!appleOn && <p className="muted small">Tip: link your Apple, Google or Outlook calendar in <a href="/settings">Settings</a> to see its events here.</p>}
       </section>
     </div>

@@ -565,3 +565,13 @@ textarea.links { min-height: 84px; font-family: ui-monospace, SFMono-Regular, Me
 /* Long titles (file names, URLs) wrap inside their box instead of running out of it */
 .card, .card-title, .task-link, .st-title, .block, .change-task, .draft input { min-width: 0; overflow-wrap: anywhere; }
 table.tasks td:first-child { overflow-wrap: anywhere; min-width: 14em; }
+
+/* Today: the "worked" lane (when the timer actually ran) */
+.worked-bar { position: absolute; right: 6px; width: 14px; border-radius: 4px; background: var(--c, var(--muted)); opacity: .85; z-index: 2; }
+.worked-bar.running { background: repeating-linear-gradient(180deg, var(--c, var(--muted)) 0 6px, transparent 6px 9px); opacity: 1; }
+.tl-legend { font-size: 12px; color: var(--muted); margin: 6px 0 0; text-align: right; }
+.tl-legend i { display: inline-block; width: 8px; height: 12px; border-radius: 2px; background: var(--muted); vertical-align: -2px; margin-right: 6px; }
+
+/* Calendar: hours worked on each day */
+.day-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.day-worked { font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }

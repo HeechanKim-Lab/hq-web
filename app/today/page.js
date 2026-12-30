@@ -1,6 +1,6 @@
 import { loadBoard } from "@/lib/load";
 import { todayISO } from "@/lib/hq";
-import { todayPlan, sprintFor, minutes, blockMinutes, timeIn, hm } from "@/lib/core";
+import { todayPlan, sprintFor, minutes, blockMinutes, timeIn, hm, workedOn } from "@/lib/core";
 import { appleEvents, appleConfigured } from "@/lib/apple";
 import TodayPlanner from "@/components/TodayPlanner";
 import AppleToggle from "@/components/AppleToggle";
@@ -47,6 +47,7 @@ export default async function Today() {
         today={today}
         queue={plan.queue.map(slim)}
         scheduled={plan.scheduled.map(slim)}
+        worked={workedOn(items, today, cfg.timezone)}
         apple={apple.events}
         appleError={apple.error}
         appleOn={appleConfigured(cfg)}

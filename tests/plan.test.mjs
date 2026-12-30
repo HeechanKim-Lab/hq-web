@@ -148,3 +148,24 @@ test("estimates said in a note: '2h', '90 min', '1h 30m', '2시간'; Korean cloc
     { text: "novelty manual 3h\nthen\nprompts list 1h", cfg: c, today: "2026-12-23", now: "10:00" });
   assert.deepEqual(mixed.map((x) => x.estimate), [1, 3]);
 });
+test("worked time: timer sessions are kept, and shown per day in the right time zone", async () => {
+  const { stopTimer, workedOn, workedByDay } = await import("../lib/core.js");
+  const r = stopTimer({ timer: "2026-12-30T05:10:00.000Z" }, Date.parse("2026-12-30T06:40:00Z"), "Asia/Seoul");
+  assert.deepEqual(r.meta.work, [["2026-12-30T05:10:00Z", "2026-12-30T06:40:00Z"]]);
+  assert.equal(r.meta.log["2026-12-30"], 1.5);
+  const capped = stopTimer({ timer: "2026-12-29T00:00:00Z" }, Date.parse("2026-12-30T06:00:00Z"), "Asia/Seoul");
+  assert.deepEqual(capped.meta.work, [["2026-12-29T00:00:00Z", "2026-12-29T12:00:00Z"]], "a forgotten timer is cut at 12 h");
+  assert.equal(stopTimer({ timer: "2026-12-30T05:10:00Z" }, Date.parse("2026-12-30T05:10:20Z"), "Asia/Seoul").meta.work, undefined, "under a minute: not a session");
+  const items = [
+    { id: "A", title: "Read", area: "study", meta: { work: [["2026-12-30T05:10:00Z", "2026-12-30T06:40:00Z"], ["2026-12-29T14:30:00Z", "2026-12-29T16:00:00Z"]], log: { "2026-12-30": 3 } } },
+    { id: "B", title: "Write", area: "study", meta: { timer: "2026-12-30T07:00:00Z", log: { "2026-12-30": 0.5, "2026-12-29": 1 } } },
+  ];
+  const w = workedOn(items, "2026-12-30", "Asia/Seoul", Date.parse("2026-12-30T07:30:00Z"));
+  assert.deepEqual(w.map((x) => [x.id, x.startMin, x.endMin, x.running]), [
+    ["A", 0, 60, false],                  // 23:30–01:00 Seoul, cut at midnight
+    ["A", 14 * 60 + 10, 15 * 60 + 40, false],
+    ["B", 16 * 60, 16 * 60 + 30, true],   // running: up to now
+  ]);
+  assert.deepEqual(workedOn(items, "2026-12-29", "Asia/Seoul", Date.parse("2026-12-30T07:30:00Z")).map((x) => [x.startMin, x.endMin]), [[23 * 60 + 30, 24 * 60]]);
+  assert.deepEqual(workedByDay(items), { "2026-12-30": 3.5, "2026-12-29": 1 });
+});

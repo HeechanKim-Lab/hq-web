@@ -24,7 +24,7 @@ export default async function Sprint({ searchParams }) {
   if (!v.sprint) {
     return <Empty>The board has no sprints yet. Open <a href="/settings">Settings</a> and press Repair board, or add iterations to its Sprint field on GitHub.</Empty>;
   }
-  const week = v.sprint.title.match(/W(\d+)/)?.[1];
+  const week = v.sprint.title.match(/W(\d+)/) ? String(Number(v.sprint.title.match(/W(\d+)/)[1])) : null; // "W01" → "1"
   const scale = Math.max(v.planned, v.prevFinished || 0, 1);
   const chart = burnup(items, v.sprint, today, cfg.timezone);
   const CAP = cfg.sprint?.capacity_h;

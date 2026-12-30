@@ -262,7 +262,7 @@ test("timer and time log", async () => {
   const start = Date.parse("2026-12-17T00:30:00Z"); // 09:30 in Seoul
   let r = stopTimer({ time: "14:00", timer: new Date(start).toISOString() }, start + 90 * 60e3, "Asia/Seoul");
   assert.equal(r.hours, 1.5);
-  assert.deepEqual(r.meta, { time: "14:00", log: { "2026-12-17": 1.5 } });
+  assert.deepEqual(r.meta, { time: "14:00", log: { "2026-12-17": 1.5 }, work: [["2026-12-17T00:30:00Z", "2026-12-17T02:00:00Z"]] });
   r = stopTimer({ ...r.meta, timer: new Date(start).toISOString() }, start + 30 * 60e3, "Asia/Seoul");
   assert.deepEqual(r.meta.log, { "2026-12-17": 2 });
   const late = Date.parse("2026-12-16T16:00:00Z"); // 01:00 on the 17th in Seoul → logged on the 17th

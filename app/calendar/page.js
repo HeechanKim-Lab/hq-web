@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { loadBoard } from "@/lib/load";
 import { todayISO } from "@/lib/hq";
-import { monthGrid } from "@/lib/core";
+import { monthGrid, workedByDay } from "@/lib/core";
 import { AreaFilter } from "@/components/ui";
 import { appleEvents, appleConfigured } from "@/lib/apple";
 import { showApple } from "@/lib/prefs";
@@ -27,6 +27,8 @@ export default async function Calendar({ searchParams }) {
   const apple = area || !appleOn ? { events: [], error: "" } : await appleEvents(cfg, grid.first, lastDay);
   const appleByDay = {};
   for (const e of apple.events) (appleByDay[e.date] ||= []).push(e);
+  // Hours actually worked each day (timer sessions and hours logged by hand), for the area shown.
+  const worked = workedByDay(area ? items.filter((it) => it.area === area) : items);
   const byDay = {};
   for (const it of items) {
     if (!it.due || !it.area || !it.due.startsWith(ym) || (area && it.area !== area)) continue;
@@ -56,7 +58,12 @@ export default async function Calendar({ searchParams }) {
           const room = Math.max(1, 4 - Math.min(ap.length, 2));
           return (
             <div key={i} role="gridcell" className={`day ${iso === today ? "today" : ""} ${iso ? "" : "pad"} ${iso && iso < today ? "past" : ""}`}>
-              {iso && <span className="day-num">{Number(iso.slice(8))}</span>}
+              {iso && (
+                <span className="day-head">
+                  <span className="day-num">{Number(iso.slice(8))}</span>
+                  {worked[iso] > 0 && <span className="day-worked" title={`${worked[iso]} h worked (timer and logged hours)`}>⏱ {worked[iso]}h</span>}
+                </span>
+              )}
               {ap.slice(0, 2).map((e, k) => (
                 <span key={`a${k}`} className="ev apple" title={`From your calendar: ${e.title}${e.location ? ` (${e.location})` : ""}`}>
                   {!e.allDay && <span className="ev-time">{e.start}</span>}{e.title}

@@ -214,6 +214,7 @@ export async function timerAction(itemId, run, at = null) {
     const when = clickTime(at);
     if (run) await hq.startTimer(ctx, item, items.filter((i) => i.meta?.timer), when);
     else out = { ok: true, ...(await hq.stopTimerFor(ctx, item, null, when)) }; // reads the issue itself: the cached board may not know the timer yet
+    if (!run) await hq.refreshCalendar(ctx); // the worked session shows in the calendar feeds
     await wrote(ctx);
     return out;
   } catch (e) {
